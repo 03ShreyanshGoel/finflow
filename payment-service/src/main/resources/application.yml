@@ -1,0 +1,51 @@
+server:
+  port: ${SERVER_PORT:8083}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: ${SPRING_APP_NAME:payment-service}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5435/finflow_payment}
+    username: ${DB_USER:finflow}
+    password: ${DB_PASSWORD:finflow123}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://zipkin:9411/api/v2/spans}
+
+internal:
+  api-key: ${INTERNAL_API_KEY:finflow-internal-service-to-service-secret-key}
+
+user:
+  service:
+    url: ${USER_SERVICE_URL:http://localhost:8081}
+
+wallet:
+  service:
+    url: ${WALLET_SERVICE_URL:http://localhost:8082}

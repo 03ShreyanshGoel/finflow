@@ -1,0 +1,14 @@
+package com.finflow.common.constants;
+
+public enum ErrorCode {
+    VALIDATION_ERROR,
+    USER_NOT_FOUND,
+    USER_BLOCKED,
+    KYC_NOT_VERIFIED,
+    WALLET_NOT_FOUND,
+    INSUFFICIENT_BALANCE,
+    DUPLICATE_REQUEST,
+    PAYMENT_FAILED,
+    UNAUTHORIZED,
+    INTERNAL_ERROR
+}

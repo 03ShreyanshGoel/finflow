@@ -1,0 +1,30 @@
+# Maven build output
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+HELP.md
+
+# Environment files (never commit real secrets)
+.env
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.factorypath
+bin/
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+*.log
+
+# Load test output
+load-test/results/
+load-test/*.json
+
+# Local tooling artifacts (not part of the application)
+.claude/
+.github/modernize/

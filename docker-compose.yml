@@ -1,0 +1,274 @@
+services:
+  postgres-users:
+    image: postgres:16-alpine
+    container_name: finflow-postgres-users
+    environment:
+      POSTGRES_DB: finflow_users
+      POSTGRES_USER: finflow
+      POSTGRES_PASSWORD: finflow123
+    ports:
+      - "5434:5432"
+    volumes:
+      - finflow-postgres-users-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finflow -d finflow_users"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-wallet:
+    image: postgres:16-alpine
+    container_name: finflow-postgres-wallet
+    environment:
+      POSTGRES_DB: finflow_wallet
+      POSTGRES_USER: finflow
+      POSTGRES_PASSWORD: finflow123
+    ports:
+      - "5433:5432"
+    volumes:
+      - finflow-postgres-wallet-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finflow -d finflow_wallet"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-payment:
+    image: postgres:16-alpine
+    container_name: finflow-postgres-payment
+    environment:
+      POSTGRES_DB: finflow_payment
+      POSTGRES_USER: finflow
+      POSTGRES_PASSWORD: finflow123
+    ports:
+      - "5435:5432"
+    volumes:
+      - finflow-postgres-payment-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finflow -d finflow_payment"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-notification:
+    image: postgres:16-alpine
+    container_name: finflow-postgres-notification
+    environment:
+      POSTGRES_DB: finflow_notification
+      POSTGRES_USER: finflow
+      POSTGRES_PASSWORD: finflow123
+    ports:
+      - "5436:5432"
+    volumes:
+      - finflow-postgres-notification-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finflow -d finflow_notification"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: finflow-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # PLAINTEXT is for host access (localhost:9092), DOCKER is for inter-container access (kafka:29092)
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,DOCKER://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,DOCKER://kafka:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,DOCKER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  zipkin:
+    image: openzipkin/zipkin:latest
+    container_name: finflow-zipkin
+    ports:
+      - "9411:9411"
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: finflow-prometheus
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: finflow-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - finflow-grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    container_name: finflow-user-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres-users:5432/finflow_users
+      DB_USER: finflow
+      DB_PASSWORD: finflow123
+      JWT_SECRET: ${JWT_SECRET:-finflow-super-secret-jwt-signing-key-minimum-32-characters-long}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-finflow-internal-service-to-service-secret-key}
+      WALLET_SERVICE_URL: http://wallet-service:8082
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres-users:
+        condition: service_healthy
+      zipkin:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  wallet-service:
+    build:
+      context: .
+      dockerfile: wallet-service/Dockerfile
+    container_name: finflow-wallet-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres-wallet:5432/finflow_wallet
+      DB_USER: finflow
+      DB_PASSWORD: finflow123
+      KAFKA_BOOTSTRAP: kafka:29092
+      JWT_SECRET: ${JWT_SECRET:-finflow-super-secret-jwt-signing-key-minimum-32-characters-long}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-finflow-internal-service-to-service-secret-key}
+      USER_SERVICE_URL: http://user-service:8081
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres-wallet:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      zipkin:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: payment-service/Dockerfile
+    container_name: finflow-payment-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres-payment:5432/finflow_payment
+      DB_USER: finflow
+      DB_PASSWORD: finflow123
+      KAFKA_BOOTSTRAP: kafka:29092
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-finflow-internal-service-to-service-secret-key}
+      USER_SERVICE_URL: http://user-service:8081
+      WALLET_SERVICE_URL: http://wallet-service:8082
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres-payment:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      zipkin:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    container_name: finflow-notification-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres-notification:5432/finflow_notification
+      DB_USER: finflow
+      DB_PASSWORD: finflow123
+      KAFKA_BOOTSTRAP: kafka:29092
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres-notification:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      zipkin:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    container_name: finflow-api-gateway
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-finflow-super-secret-jwt-signing-key-minimum-32-characters-long}
+      USER_SERVICE_URL: http://user-service:8081
+      WALLET_SERVICE_URL: http://wallet-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8083
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8080:8080"
+    depends_on:
+      user-service:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+volumes:
+  finflow-postgres-users-data:
+  finflow-postgres-wallet-data:
+  finflow-postgres-payment-data:
+  finflow-postgres-notification-data:
+  finflow-grafana-data:

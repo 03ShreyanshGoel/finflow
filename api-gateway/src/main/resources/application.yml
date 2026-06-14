@@ -1,0 +1,86 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: ${SPRING_APP_NAME:api-gateway}
+  cloud:
+    gateway:
+      routes:
+        - id: auth-route
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/auth/**
+        - id: user-service-route
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/users/**
+        - id: wallet-service-route
+          uri: ${WALLET_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/wallets/**
+        - id: payment-service-route
+          uri: ${PAYMENT_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/payments/**
+        - id: notification-service-route
+          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/notifications/**
+        - id: user-service-docs
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/v3/api-docs/user-service
+          filters:
+            - RewritePath=/v3/api-docs/user-service, /v3/api-docs
+        - id: wallet-service-docs
+          uri: ${WALLET_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/v3/api-docs/wallet-service
+          filters:
+            - RewritePath=/v3/api-docs/wallet-service, /v3/api-docs
+        - id: payment-service-docs
+          uri: ${PAYMENT_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/v3/api-docs/payment-service
+          filters:
+            - RewritePath=/v3/api-docs/payment-service, /v3/api-docs
+        - id: notification-service-docs
+          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/v3/api-docs/notification-service
+          filters:
+            - RewritePath=/v3/api-docs/notification-service, /v3/api-docs
+
+springdoc:
+  swagger-ui:
+    enabled: true
+    urls:
+      - name: user-service
+        url: /v3/api-docs/user-service
+      - name: wallet-service
+        url: /v3/api-docs/wallet-service
+      - name: payment-service
+        url: /v3/api-docs/payment-service
+      - name: notification-service
+        url: /v3/api-docs/notification-service
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://zipkin:9411/api/v2/spans}
+
+jwt:
+  secret: ${JWT_SECRET:finflow-super-secret-jwt-signing-key-minimum-32-characters-long}
+
+gateway:
+  rate-limit:
+    capacity: ${RATE_LIMIT_CAPACITY:100}
+    window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
